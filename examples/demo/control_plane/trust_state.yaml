@@ -7,13 +7,13 @@ trust_state_version: '1'
 trusted_issuers:
 - active: true
   algorithm: ed25519
-  key_id: ed25519:34f3660cffd61bca9eab7d04d4cdc101522cd8aafdcbf72118ed1f9d94de397d
-  not_after: '2036-11-30T12:58:14Z'
-  not_before: '2026-12-02T12:58:14Z'
+  key_id: ed25519:1125aa66c6d19d3a57ff0c962324350dfa150d91a44f9511f36f217f5d988888
+  not_after: '2036-11-30T14:57:40Z'
+  not_before: '2026-12-02T14:57:40Z'
   owner_id: demo-gate-issuer
   public_key_pem: '-----BEGIN PUBLIC KEY-----
 
-    MCowBQYDK2VwAyEAClX0LxoLgH6rJBXlN5K9wY9oqnAeWXXGIufB25okweE=
+    MCowBQYDK2VwAyEAI/88g5zf682qHFIY2FIwQXO+9J+3ie+xCMJ2fI6bEhQ=
 
     -----END PUBLIC KEY-----
 
@@ -22,13 +22,13 @@ trusted_issuers:
 trusted_publishers:
 - active: true
   algorithm: ed25519
-  key_id: ed25519:c17c2b48f92552310eccc68f0c2fc0d7a1805c073c765f88a7c0645458c0f002
-  not_after: '2036-11-30T12:58:14Z'
-  not_before: '2026-12-02T12:58:14Z'
+  key_id: ed25519:64a9cbf648312a437b6bcbbe3413624ad7a53699bff343d97e48eb7ac14f82b0
+  not_after: '2036-11-30T14:57:40Z'
+  not_before: '2026-12-02T14:57:40Z'
   owner_id: demo-model-publisher
   public_key_pem: '-----BEGIN PUBLIC KEY-----
 
-    MCowBQYDK2VwAyEAbYfToGlIgyhuAd21DqSw1Lm5n/QJRvAGgsHJxDDAErA=
+    MCowBQYDK2VwAyEAH4z9wzpuhyr/QtuZ4j+hmnS916cXv87UmxT2GRRzO9E=
 
     -----END PUBLIC KEY-----
 

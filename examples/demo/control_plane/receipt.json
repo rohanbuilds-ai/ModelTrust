@@ -4,9 +4,9 @@
     "artifact_format": "safetensors",
     "evidence": [
       {
-        "collected_at": "2026-12-03T12:58:14Z",
+        "collected_at": "2026-12-03T14:57:40Z",
         "config_sha256": "e2c3bbeb5de2490fdf3fa2990b0179f340b623f471b0af8f18e77a5075ac7745",
-        "evidence_sha256": "289242c4ba54a2660bb5f73b245e65e35cb0348a898e43d82db2ad029fccf5e7",
+        "evidence_sha256": "e883b0a429658fede70b69b5a21cbafd523a7e930f6fe508d36ec1fdc2b665d0",
         "freshness_ttl_seconds": 2592000,
         "scanner_id": "modeltrust-safetensors-static",
         "scanner_version": "0.1.0",
@@ -14,11 +14,11 @@
         "verdict": "PASS"
       }
     ],
-    "expires_at": "2027-01-02T12:58:14Z",
+    "expires_at": "2027-01-02T14:57:40Z",
     "file_count": 4,
-    "issued_at": "2026-12-03T12:58:14Z",
+    "issued_at": "2026-12-03T14:57:40Z",
     "issuer_id": "demo-gate-issuer",
-    "issuer_key_id": "ed25519:34f3660cffd61bca9eab7d04d4cdc101522cd8aafdcbf72118ed1f9d94de397d",
+    "issuer_key_id": "ed25519:1125aa66c6d19d3a57ff0c962324350dfa150d91a44f9511f36f217f5d988888",
     "loader_config": {
       "allow_pickle": false,
       "allow_remote_code": false,
@@ -26,19 +26,19 @@
       "max_snapshot_bytes": 4194304,
       "max_tensors": 64
     },
-    "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+    "manifest_sha256": "ac7000aa3acd29999bf7013f3e705e129f2f3c33672634f798eb56cde4f6d50d",
     "policy_id": "demo-safetensors-strict",
     "policy_revision": 1,
     "policy_sha256": "969a2503de43ae832adb1d137683f79c5f13217b83d07acb50f443b0ed0fdb25",
-    "publisher_provenance_sha256": "e6cf04da617387ff3d95b7eb2b8cc25a4df0058dbab736fe3869d061382280c1",
-    "receipt_id": "10b3a6de-07af-4c03-a009-b600b482101b",
+    "publisher_provenance_sha256": "ecea64d713580519da53962b34176ef53de9f4043c96ad355e18fdba1ae21b65",
+    "receipt_id": "586e90d4-9b6a-4503-8d0f-5795f59fe00e",
     "receipt_version": "1",
     "revocation_epoch": 0,
     "revocation_state_sha256": "cdaa6bd5abfb064ebf082387638c38445e6d6e857e024871166f67acb77d3490",
     "state_version": 1,
-    "total_bytes": 506,
-    "trust_state_sha256": "d23c173519cab227986439f143553e6a57de42e192992ee23c18d962a9d2c89a"
+    "total_bytes": 491,
+    "trust_state_sha256": "5c7977e88b6b4bc1f8bf63841171e78328820b37279e4671f2ccbe1828dab66e"
   },
   "signature_algorithm": "ed25519",
-  "signature_b64": "aXvg5EZ/JrGqDL5Xxe/Fp4awkBTOLPuur4B9p+BqMPSfWALbXCkSNAgCjMt5QwvCuCM81oAgz7sUbY5fVpqaDg=="
+  "signature_b64": "3+LrmAqCdq+PRt/+czlCVLZU6dJwPPNuXMaNevVAL29uGqofqao4wILepuZCJ2Lc4ohJ5TvGNygJFU2LwhUbAw=="
 }

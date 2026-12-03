@@ -18,6 +18,10 @@ from modeltrust.policy import AdmissionPolicy, ArtifactLimits, LoaderRestriction
 from modeltrust.trust import KeyRecord, TrustState
 
 
+def _write_lf_text(path: Path, text: str) -> None:
+    path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+
+
 def generate_demo(base_dir: Path) -> None:
     model_dir = base_dir / "model_package"
     meta_dir = base_dir / "control_plane"
@@ -33,7 +37,8 @@ def generate_demo(base_dir: Path) -> None:
     )
     (model_dir / "model-00001-of-00002.safetensors").write_bytes(shard1)
     (model_dir / "model-00002-of-00002.safetensors").write_bytes(shard2)
-    (model_dir / "model.safetensors.index.json").write_text(
+    _write_lf_text(
+        model_dir / "model.safetensors.index.json",
         json.dumps(
             {
                 "metadata": {"total_size": len(shard1) + len(shard2)},
@@ -46,11 +51,10 @@ def generate_demo(base_dir: Path) -> None:
             sort_keys=True,
         )
         + "\n",
-        encoding="utf-8",
     )
-    (model_dir / "config.json").write_text(
+    _write_lf_text(
+        model_dir / "config.json",
         json.dumps({"architectures": ["SyntheticTinyMLP"], "hidden_size": 4}, indent=2) + "\n",
-        encoding="utf-8",
     )
 
     # 2. Generate distinct issuer & publisher keys (synthetic demo-only)
@@ -58,8 +62,8 @@ def generate_demo(base_dir: Path) -> None:
     issuer_kid, issuer_priv, issuer_pub = generate_ed25519_keypair()
     pub_kid, pub_priv, pub_pub = generate_ed25519_keypair()
 
-    (meta_dir / "DEMO_ONLY_issuer.pub.pem").write_text(issuer_pub, encoding="utf-8")
-    (meta_dir / "DEMO_ONLY_publisher.pub.pem").write_text(pub_pub, encoding="utf-8")
+    _write_lf_text(meta_dir / "DEMO_ONLY_issuer.pub.pem", issuer_pub)
+    _write_lf_text(meta_dir / "DEMO_ONLY_publisher.pub.pem", pub_pub)
 
     trust_state = TrustState(
         state_version=1,
@@ -118,9 +122,9 @@ def generate_demo(base_dir: Path) -> None:
         signed_at=now,
     )
     pub_sig_path = meta_dir / "publisher_signature.json"
-    pub_sig_path.write_text(
+    _write_lf_text(
+        pub_sig_path,
         json.dumps(pub_bundle.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
 
     from modeltrust.evidence import Ed25519PublisherVerifier
@@ -155,25 +159,25 @@ def generate_demo(base_dir: Path) -> None:
     )
     assert decision.receipt is not None
 
-    (meta_dir / "policy.yaml").write_text(
+    _write_lf_text(
+        meta_dir / "policy.yaml",
         yaml.safe_dump(policy.model_dump(mode="json"), sort_keys=True),
-        encoding="utf-8",
     )
-    (meta_dir / "trust_state.yaml").write_text(
+    _write_lf_text(
+        meta_dir / "trust_state.yaml",
         yaml.safe_dump(trust_state.model_dump(mode="json"), sort_keys=True),
-        encoding="utf-8",
     )
-    (meta_dir / "manifest.json").write_text(
+    _write_lf_text(
+        meta_dir / "manifest.json",
         json.dumps(manifest.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
-    (meta_dir / "evidence.json").write_text(
+    _write_lf_text(
+        meta_dir / "evidence.json",
         json.dumps(evidence.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
-    (meta_dir / "receipt.json").write_text(
+    _write_lf_text(
+        meta_dir / "receipt.json",
         json.dumps(decision.receipt.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
     )
 
 

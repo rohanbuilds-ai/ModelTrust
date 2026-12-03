@@ -67,6 +67,7 @@ jobs:
         run: uv run --no-sync python benchmarks/run_conformance.py --out conformance-ci.json
 
       - name: Run synthetic CLI demo verification & load
+        shell: bash
         run: |
           uv run --no-sync modeltrust verify-receipt \
             --receipt examples/demo/control_plane/receipt.json \

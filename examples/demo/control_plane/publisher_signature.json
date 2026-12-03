@@ -1,8 +1,8 @@
 {
   "bundle_version": "1",
-  "key_id": "ed25519:c17c2b48f92552310eccc68f0c2fc0d7a1805c073c765f88a7c0645458c0f002",
-  "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+  "key_id": "ed25519:64a9cbf648312a437b6bcbbe3413624ad7a53699bff343d97e48eb7ac14f82b0",
+  "manifest_sha256": "ac7000aa3acd29999bf7013f3e705e129f2f3c33672634f798eb56cde4f6d50d",
   "publisher_id": "demo-model-publisher",
-  "signature_b64": "0wbCUp1Lw8VBvkRog8OhTjkWdXDNUOuqKIoA20ZbXT7CT9yglFrL8SMRx0hb+YZGyGVOskdsN/9QFdvoB/RyAw==",
-  "signed_at": "2026-12-03T12:58:14Z"
+  "signature_b64": "0JzhYsTVuAO7mJS07L76BcfM2zN7u8mIDeAzoHSBWvD9HbTo5bTU0rK0TJImSCtXA7+/xRfhRjs4Iup0C/4CAQ==",
+  "signed_at": "2026-12-03T14:57:40Z"
 }

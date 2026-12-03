@@ -4,8 +4,8 @@
     {
       "path": "config.json",
       "role": "config",
-      "sha256": "95732b7579c8bcec17403a19670ee0f4842cac939219c28a0751c4c12db37c8d",
-      "size": 78
+      "sha256": "444c56986dfb6220f2e62d0b4897fb727efe8f593c89dbcdcc6c72b0292b88d6",
+      "size": 72
     },
     {
       "path": "model-00001-of-00002.safetensors",
@@ -22,12 +22,12 @@
     {
       "path": "model.safetensors.index.json",
       "role": "index",
-      "sha256": "7ec146985d6b4dda6e5365a8b1eab48b86c5eb884eae3486f50a931ccb6b9dc2",
-      "size": 188
+      "sha256": "7b1454054deac2a0eee3a755010747fa89e8b92cbeb692464cd4d965b2a0480b",
+      "size": 179
     }
   ],
   "file_count": 4,
-  "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+  "manifest_sha256": "ac7000aa3acd29999bf7013f3e705e129f2f3c33672634f798eb56cde4f6d50d",
   "manifest_version": "1",
-  "total_bytes": 506
+  "total_bytes": 491
 }
