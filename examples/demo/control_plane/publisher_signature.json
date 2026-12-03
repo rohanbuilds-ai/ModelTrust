@@ -1,0 +1,8 @@
+{
+  "bundle_version": "1",
+  "key_id": "ed25519:c17c2b48f92552310eccc68f0c2fc0d7a1805c073c765f88a7c0645458c0f002",
+  "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+  "publisher_id": "demo-model-publisher",
+  "signature_b64": "0wbCUp1Lw8VBvkRog8OhTjkWdXDNUOuqKIoA20ZbXT7CT9yglFrL8SMRx0hb+YZGyGVOskdsN/9QFdvoB/RyAw==",
+  "signed_at": "2026-12-03T12:58:14Z"
+}

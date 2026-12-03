@@ -1,0 +1,362 @@
+{
+  "benchmark": "modeltrust-m2-lightweight",
+  "memory_measurement_note": "peak_traced_kib_median tracks Python heap allocations via tracemalloc; ModelAudit runs in a separate subprocess whose peak RSS is external to tracemalloc.",
+  "platform": "Windows",
+  "python_version": "3.13.7",
+  "workloads": [
+    {
+      "additional_load_cost_ms": 9.646,
+      "file_count": 3,
+      "manifest_generation": {
+        "iqr_ms": 1.212,
+        "max_ms": 6.11,
+        "median_ms": 4.331,
+        "min_ms": 3.918,
+        "peak_traced_kib_median": 1051.74,
+        "repetitions": 7,
+        "samples_ms": [
+          4.596,
+          4.172,
+          4.113,
+          6.11,
+          3.918,
+          4.331,
+          5.325
+        ]
+      },
+      "ordinary_safetensors_load": {
+        "iqr_ms": 0.309,
+        "max_ms": 0.65,
+        "median_ms": 0.421,
+        "min_ms": 0.204,
+        "peak_traced_kib_median": 16.78,
+        "repetitions": 7,
+        "samples_ms": [
+          0.518,
+          0.421,
+          0.204,
+          0.209,
+          0.41,
+          0.65,
+          0.438
+        ]
+      },
+      "receipt_issuance": {
+        "iqr_ms": 1.387,
+        "max_ms": 12.457,
+        "median_ms": 11.648,
+        "min_ms": 9.962,
+        "peak_traced_kib_median": 1051.8,
+        "repetitions": 7,
+        "samples_ms": [
+          12.39,
+          11.648,
+          12.443,
+          12.457,
+          11.056,
+          11.439,
+          9.962
+        ]
+      },
+      "receipt_verification": {
+        "iqr_ms": 0.054,
+        "max_ms": 1.3,
+        "median_ms": 0.674,
+        "min_ms": 0.657,
+        "peak_traced_kib_median": 3.48,
+        "repetitions": 7,
+        "samples_ms": [
+          0.715,
+          0.674,
+          0.667,
+          0.677,
+          0.661,
+          0.657,
+          1.3
+        ]
+      },
+      "scan_builtin": {
+        "iqr_ms": 0.487,
+        "max_ms": 4.167,
+        "median_ms": 3.714,
+        "min_ms": 3.447,
+        "peak_traced_kib_median": 1051.85,
+        "repetitions": 7,
+        "samples_ms": [
+          3.507,
+          3.447,
+          3.994,
+          4.167,
+          3.655,
+          3.714,
+          3.98
+        ]
+      },
+      "scan_modelaudit_subprocess": {
+        "iqr_ms": 201.746,
+        "max_ms": 2096.898,
+        "median_ms": 2039.164,
+        "min_ms": 1895.152,
+        "peak_traced_kib_median": 1051.8,
+        "repetitions": 3,
+        "samples_ms": [
+          1895.152,
+          2039.164,
+          2096.898
+        ]
+      },
+      "shards": 1,
+      "total_bytes": 16242,
+      "verified_snapshot_load": {
+        "iqr_ms": 2.952,
+        "max_ms": 14.908,
+        "median_ms": 10.067,
+        "min_ms": 8.518,
+        "peak_traced_kib_median": 1051.85,
+        "repetitions": 7,
+        "samples_ms": [
+          12.413,
+          11.033,
+          9.461,
+          9.697,
+          14.908,
+          8.518,
+          10.067
+        ]
+      },
+      "workload": "tiny_16kib_1shard"
+    },
+    {
+      "additional_load_cost_ms": 12.542,
+      "file_count": 4,
+      "manifest_generation": {
+        "iqr_ms": 8.904,
+        "max_ms": 27.415,
+        "median_ms": 22.104,
+        "min_ms": 9.757,
+        "peak_traced_kib_median": 1549.27,
+        "repetitions": 7,
+        "samples_ms": [
+          9.757,
+          22.104,
+          24.733,
+          17.838,
+          26.184,
+          27.415,
+          17.28
+        ]
+      },
+      "ordinary_safetensors_load": {
+        "iqr_ms": 0.175,
+        "max_ms": 1.115,
+        "median_ms": 0.845,
+        "min_ms": 0.78,
+        "peak_traced_kib_median": 1025.97,
+        "repetitions": 7,
+        "samples_ms": [
+          0.78,
+          0.781,
+          0.914,
+          0.84,
+          1.115,
+          0.956,
+          0.845
+        ]
+      },
+      "receipt_issuance": {
+        "iqr_ms": 10.172,
+        "max_ms": 33.519,
+        "median_ms": 11.109,
+        "min_ms": 8.613,
+        "peak_traced_kib_median": 2061.06,
+        "repetitions": 7,
+        "samples_ms": [
+          9.875,
+          8.613,
+          11.109,
+          20.047,
+          10.756,
+          12.695,
+          33.519
+        ]
+      },
+      "receipt_verification": {
+        "iqr_ms": 0.34,
+        "max_ms": 1.687,
+        "median_ms": 1.116,
+        "min_ms": 0.903,
+        "peak_traced_kib_median": 3.48,
+        "repetitions": 7,
+        "samples_ms": [
+          1.288,
+          1.687,
+          0.903,
+          0.948,
+          1.046,
+          1.116,
+          1.2
+        ]
+      },
+      "scan_builtin": {
+        "iqr_ms": 3.268,
+        "max_ms": 21.82,
+        "median_ms": 19.127,
+        "min_ms": 12.944,
+        "peak_traced_kib_median": 2061.11,
+        "repetitions": 7,
+        "samples_ms": [
+          19.127,
+          20.55,
+          21.82,
+          18.285,
+          17.282,
+          19.25,
+          12.944
+        ]
+      },
+      "scan_modelaudit_subprocess": {
+        "iqr_ms": 94.372,
+        "max_ms": 2014.361,
+        "median_ms": 2007.6,
+        "min_ms": 1919.989,
+        "peak_traced_kib_median": 2061.06,
+        "repetitions": 3,
+        "samples_ms": [
+          2014.361,
+          2007.6,
+          1919.989
+        ]
+      },
+      "shards": 2,
+      "total_bytes": 1048962,
+      "verified_snapshot_load": {
+        "iqr_ms": 2.633,
+        "max_ms": 14.259,
+        "median_ms": 13.387,
+        "min_ms": 9.649,
+        "peak_traced_kib_median": 2061.11,
+        "repetitions": 7,
+        "samples_ms": [
+          14.259,
+          13.387,
+          14.056,
+          11.423,
+          13.445,
+          12.935,
+          9.649
+        ]
+      },
+      "workload": "small_1mib_2shards"
+    },
+    {
+      "additional_load_cost_ms": 40.745,
+      "file_count": 6,
+      "manifest_generation": {
+        "iqr_ms": 5.74,
+        "max_ms": 37.3,
+        "median_ms": 33.147,
+        "min_ms": 25.556,
+        "peak_traced_kib_median": 2063.5,
+        "repetitions": 5,
+        "samples_ms": [
+          28.372,
+          25.556,
+          37.3,
+          33.147,
+          34.112
+        ]
+      },
+      "ordinary_safetensors_load": {
+        "iqr_ms": 2.502,
+        "max_ms": 14.706,
+        "median_ms": 8.737,
+        "min_ms": 7.941,
+        "peak_traced_kib_median": 8195.4,
+        "repetitions": 5,
+        "samples_ms": [
+          14.706,
+          11.056,
+          8.737,
+          7.941,
+          8.554
+        ]
+      },
+      "receipt_issuance": {
+        "iqr_ms": 19.919,
+        "max_ms": 56.332,
+        "median_ms": 45.02,
+        "min_ms": 25.975,
+        "peak_traced_kib_median": 10254.64,
+        "repetitions": 5,
+        "samples_ms": [
+          56.332,
+          45.02,
+          25.975,
+          55.853,
+          35.934
+        ]
+      },
+      "receipt_verification": {
+        "iqr_ms": 0.308,
+        "max_ms": 2.241,
+        "median_ms": 1.964,
+        "min_ms": 1.396,
+        "peak_traced_kib_median": 3.48,
+        "repetitions": 5,
+        "samples_ms": [
+          1.396,
+          1.964,
+          2.143,
+          2.241,
+          1.835
+        ]
+      },
+      "scan_builtin": {
+        "iqr_ms": 11.662,
+        "max_ms": 35.317,
+        "median_ms": 31.133,
+        "min_ms": 21.791,
+        "peak_traced_kib_median": 10254.68,
+        "repetitions": 5,
+        "samples_ms": [
+          33.501,
+          35.317,
+          31.133,
+          21.791,
+          21.839
+        ]
+      },
+      "scan_modelaudit_subprocess": {
+        "iqr_ms": 156.602,
+        "max_ms": 2199.081,
+        "median_ms": 2080.611,
+        "min_ms": 2042.479,
+        "peak_traced_kib_median": 10254.64,
+        "repetitions": 3,
+        "samples_ms": [
+          2042.479,
+          2080.611,
+          2199.081
+        ]
+      },
+      "shards": 4,
+      "total_bytes": 8389278,
+      "verified_snapshot_load": {
+        "iqr_ms": 6.269,
+        "max_ms": 64.355,
+        "median_ms": 49.482,
+        "min_ms": 42.229,
+        "peak_traced_kib_median": 16393.13,
+        "repetitions": 5,
+        "samples_ms": [
+          50.748,
+          64.355,
+          42.229,
+          44.479,
+          49.482
+        ]
+      },
+      "workload": "medium_8mib_4shards"
+    }
+  ]
+}

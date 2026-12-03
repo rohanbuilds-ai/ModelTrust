@@ -1,0 +1,13 @@
+{
+  "collected_at": "2026-12-03T12:58:14Z",
+  "config_sha256": "e2c3bbeb5de2490fdf3fa2990b0179f340b623f471b0af8f18e77a5075ac7745",
+  "evidence_sha256": "289242c4ba54a2660bb5f73b245e65e35cb0348a898e43d82db2ad029fccf5e7",
+  "evidence_version": "1",
+  "findings": [],
+  "freshness_ttl_seconds": 2592000,
+  "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+  "scanner_id": "modeltrust-safetensors-static",
+  "scanner_version": "0.1.0",
+  "source_kind": "real_builtin",
+  "verdict": "PASS"
+}

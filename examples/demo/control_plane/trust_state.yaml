@@ -1,0 +1,38 @@
+minimum_revocation_epoch: 0
+minimum_state_version: 1
+revocation_epoch: 0
+revocations: []
+state_version: 1
+trust_state_version: '1'
+trusted_issuers:
+- active: true
+  algorithm: ed25519
+  key_id: ed25519:34f3660cffd61bca9eab7d04d4cdc101522cd8aafdcbf72118ed1f9d94de397d
+  not_after: '2036-11-30T12:58:14Z'
+  not_before: '2026-12-02T12:58:14Z'
+  owner_id: demo-gate-issuer
+  public_key_pem: '-----BEGIN PUBLIC KEY-----
+
+    MCowBQYDK2VwAyEAClX0LxoLgH6rJBXlN5K9wY9oqnAeWXXGIufB25okweE=
+
+    -----END PUBLIC KEY-----
+
+    '
+  role: issuer
+trusted_publishers:
+- active: true
+  algorithm: ed25519
+  key_id: ed25519:c17c2b48f92552310eccc68f0c2fc0d7a1805c073c765f88a7c0645458c0f002
+  not_after: '2036-11-30T12:58:14Z'
+  not_before: '2026-12-02T12:58:14Z'
+  owner_id: demo-model-publisher
+  public_key_pem: '-----BEGIN PUBLIC KEY-----
+
+    MCowBQYDK2VwAyEAbYfToGlIgyhuAd21DqSw1Lm5n/QJRvAGgsHJxDDAErA=
+
+    -----END PUBLIC KEY-----
+
+    '
+  role: publisher
+trusted_scanners: []
+trusted_sigstore_identities: []

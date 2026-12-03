@@ -1,0 +1,212 @@
+{
+  "any_unauthorized_tensor_load": false,
+  "failed_scenarios": 0,
+  "os_name": "nt",
+  "passed_scenarios": 20,
+  "platform": "Windows",
+  "python_version": "3.13.7",
+  "scenarios": [
+    {
+      "actual_allowed": true,
+      "actual_reason_code": "OK",
+      "description": "Valid multi-shard SafeTensors + ModelAudit + OMS ECDSA + verified load",
+      "expected_allowed": true,
+      "expected_reason_code": "OK",
+      "passed": true,
+      "scenario_id": "C01_valid_artifact_and_receipt",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_HASH_MISMATCH",
+      "description": "Modified SafeTensors shard weights rejected at load",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_HASH_MISMATCH",
+      "passed": true,
+      "scenario_id": "C02_modified_weights",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_HASH_MISMATCH",
+      "description": "Modified config.json rejected at load",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_HASH_MISMATCH",
+      "passed": true,
+      "scenario_id": "C03_modified_config",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_MISSING_FILE",
+      "description": "Missing shard rejected before loading",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_MISSING_FILE",
+      "passed": true,
+      "scenario_id": "C04_missing_shard",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_UNEXPECTED_FILE",
+      "description": "Unexpected additional file rejected before loading",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_UNEXPECTED_FILE",
+      "passed": true,
+      "scenario_id": "C05_additional_shard_or_file",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_HASH_MISMATCH",
+      "description": "Substituted shard rejected at load",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_HASH_MISMATCH",
+      "passed": true,
+      "scenario_id": "C06_substituted_shard",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_PUBLISHER_UNTRUSTED",
+      "description": "Invalid OpenSSF Model Signing publisher signature rejected",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_PUBLISHER_UNTRUSTED",
+      "passed": true,
+      "scenario_id": "C07_invalid_publisher_signature",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_EVIDENCE_FORGED",
+      "description": "Unsigned caller-supplied scanner JSON rejected",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_EVIDENCE_FORGED",
+      "passed": true,
+      "scenario_id": "C08_forged_scanner_evidence",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_UNTRUSTED_ISSUER",
+      "description": "Unknown receipt issuer rejected during admission",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_UNTRUSTED_ISSUER",
+      "passed": true,
+      "scenario_id": "C09_unknown_receipt_issuer",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_RECEIPT_INVALID_SIGNATURE",
+      "description": "Tampered receipt payload fails Ed25519 signature check",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_RECEIPT_INVALID_SIGNATURE",
+      "passed": true,
+      "scenario_id": "C10_receipt_tampering",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_POLICY_MISMATCH",
+      "description": "Policy revision change invalidates prior receipt",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_POLICY_MISMATCH",
+      "passed": true,
+      "scenario_id": "C11_policy_change",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_TRUST_STATE_MISMATCH",
+      "description": "Trust-state modification invalidates prior receipt",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_TRUST_STATE_MISMATCH",
+      "passed": true,
+      "scenario_id": "C12_trust_store_change",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_KEY_REVOKED",
+      "description": "Revoked OMS publisher key rejected",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_KEY_REVOKED",
+      "passed": true,
+      "scenario_id": "C13_publisher_revocation",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_RECEIPT_REVOKED",
+      "description": "Explicitly revoked receipt ID rejected at load",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_RECEIPT_REVOKED",
+      "passed": true,
+      "scenario_id": "C14_receipt_revocation",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_RECEIPT_EXPIRED",
+      "description": "Expired receipt rejected at load",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_RECEIPT_EXPIRED",
+      "passed": true,
+      "scenario_id": "C15_expired_receipt",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_EVIDENCE_STALE",
+      "description": "Stale scanner evidence rejected before receipt issuance",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_EVIDENCE_STALE",
+      "passed": true,
+      "scenario_id": "C16_stale_scanner_evidence",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_TRUST_STATE_ROLLBACK",
+      "description": "Trust state below monotonic floor rejected",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_TRUST_STATE_ROLLBACK",
+      "passed": true,
+      "scenario_id": "C17_trusted_state_rollback",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_HASH_MISMATCH",
+      "description": "Source substitution between receipt revalidation and snapshot blocked",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_HASH_MISMATCH",
+      "passed": true,
+      "scenario_id": "C18_verification_to_loading_substitution",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_SCAN_FAILED",
+      "description": "Built-in scanner detects disallowed auto_map and blocks admission",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_SCAN_FAILED",
+      "passed": true,
+      "scenario_id": "C19_scanner_failure",
+      "unauthorized_tensor_load_occurred": false
+    },
+    {
+      "actual_allowed": false,
+      "actual_reason_code": "ERR_BUDGET_EXCEEDED",
+      "description": "Artifact exceeding policy max_file_bytes rejected",
+      "expected_allowed": false,
+      "expected_reason_code": "ERR_BUDGET_EXCEEDED",
+      "passed": true,
+      "scenario_id": "C20_oversized_artifact",
+      "unauthorized_tensor_load_occurred": false
+    }
+  ],
+  "suite": "modeltrust-admission-conformance-m2",
+  "total_scenarios": 20
+}

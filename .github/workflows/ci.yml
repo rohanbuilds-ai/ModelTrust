@@ -1,0 +1,131 @@
+name: ModelTrust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify-matrix:
+    name: Verify (${{ matrix.os }}, Py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Check locked dependency resolution
+        run: uv lock --check
+
+      - name: Sync environment with real integrations
+        run: uv sync --locked --python ${{ matrix.python-version }} --extra integrations
+
+      - name: Verify external integrations are importable (no silent skips)
+        run: |
+          uv run --no-sync python -c "import modelaudit, model_signing; print('Integrations OK:', modelaudit.__name__, model_signing.__name__)"
+
+      - name: Lint with Ruff
+        run: uv run --no-sync ruff check src tests examples benchmarks
+
+      - name: Type-check with mypy
+        run: uv run --no-sync mypy src tests examples benchmarks
+
+      - name: Run full pytest suite (fail if any test skips)
+        shell: python
+        run: |
+          import subprocess, sys
+          proc = subprocess.run(
+              ["uv", "run", "--no-sync", "pytest", "-v", "-rs"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          print(proc.stdout)
+          print(proc.stderr, file=sys.stderr)
+          if proc.returncode != 0:
+              sys.exit(proc.returncode)
+          if " skipped" in proc.stdout.lower():
+              print("ERROR: Silent or unexpected test skips detected in CI!", file=sys.stderr)
+              sys.exit(1)
+
+      - name: Run 20-scenario admission conformance suite
+        run: uv run --no-sync python benchmarks/run_conformance.py --out conformance-ci.json
+
+      - name: Run synthetic CLI demo verification & load
+        run: |
+          uv run --no-sync modeltrust verify-receipt \
+            --receipt examples/demo/control_plane/receipt.json \
+            --manifest examples/demo/control_plane/manifest.json \
+            --policy examples/demo/control_plane/policy.yaml \
+            --trust-state examples/demo/control_plane/trust_state.yaml
+          uv run --no-sync modeltrust load examples/demo/model_package \
+            --manifest examples/demo/control_plane/manifest.json \
+            --receipt examples/demo/control_plane/receipt.json \
+            --policy examples/demo/control_plane/policy.yaml \
+            --trust-state examples/demo/control_plane/trust_state.yaml
+
+  core-only-and-dist:
+    name: Core Fail-Closed & Package Build (Py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Sync core-only environment (no integrations)
+        run: uv sync --locked --python ${{ matrix.python-version }} --no-dev
+
+      - name: Verify missing optional integrations fail closed
+        run: |
+          uv run --no-sync python -c "
+          from modeltrust.evidence import ModelAuditAdapter, OpenSSFModelSigningAdapter
+          assert not ModelAuditAdapter().is_available()
+          assert not OpenSSFModelSigningAdapter().is_available()
+          print('Core-only fail-closed probes OK')
+          "
+
+      - name: Build wheel and source distribution
+        run: uv build --python ${{ matrix.python-version }}
+
+      - name: Verify clean installation of built wheel
+        run: |
+          uv venv --python ${{ matrix.python-version }} /tmp/clean-wheel-env
+          uv pip install --python /tmp/clean-wheel-env/bin/python dist/*.whl
+          /tmp/clean-wheel-env/bin/modeltrust verify-receipt \
+            --receipt examples/demo/control_plane/receipt.json \
+            --manifest examples/demo/control_plane/manifest.json \
+            --policy examples/demo/control_plane/policy.yaml \
+            --trust-state examples/demo/control_plane/trust_state.yaml
+          /tmp/clean-wheel-env/bin/modeltrust load examples/demo/model_package \
+            --manifest examples/demo/control_plane/manifest.json \
+            --receipt examples/demo/control_plane/receipt.json \
+            --policy examples/demo/control_plane/policy.yaml \
+            --trust-state examples/demo/control_plane/trust_state.yaml
+
+      - name: Verify clean installation of source distribution
+        run: |
+          uv venv --python ${{ matrix.python-version }} /tmp/clean-sdist-env
+          uv pip install --python /tmp/clean-sdist-env/bin/python dist/*.tar.gz
+          /tmp/clean-sdist-env/bin/modeltrust --help

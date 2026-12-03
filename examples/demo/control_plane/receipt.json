@@ -1,0 +1,44 @@
+{
+  "payload": {
+    "approved_loader": "safetensors_numpy",
+    "artifact_format": "safetensors",
+    "evidence": [
+      {
+        "collected_at": "2026-12-03T12:58:14Z",
+        "config_sha256": "e2c3bbeb5de2490fdf3fa2990b0179f340b623f471b0af8f18e77a5075ac7745",
+        "evidence_sha256": "289242c4ba54a2660bb5f73b245e65e35cb0348a898e43d82db2ad029fccf5e7",
+        "freshness_ttl_seconds": 2592000,
+        "scanner_id": "modeltrust-safetensors-static",
+        "scanner_version": "0.1.0",
+        "source_kind": "real_builtin",
+        "verdict": "PASS"
+      }
+    ],
+    "expires_at": "2027-01-02T12:58:14Z",
+    "file_count": 4,
+    "issued_at": "2026-12-03T12:58:14Z",
+    "issuer_id": "demo-gate-issuer",
+    "issuer_key_id": "ed25519:34f3660cffd61bca9eab7d04d4cdc101522cd8aafdcbf72118ed1f9d94de397d",
+    "loader_config": {
+      "allow_pickle": false,
+      "allow_remote_code": false,
+      "local_files_only": true,
+      "max_snapshot_bytes": 4194304,
+      "max_tensors": 64
+    },
+    "manifest_sha256": "6039a8e2342801779d328a9f43a1f97a03ed70b500a8f3612519f7e2077078de",
+    "policy_id": "demo-safetensors-strict",
+    "policy_revision": 1,
+    "policy_sha256": "969a2503de43ae832adb1d137683f79c5f13217b83d07acb50f443b0ed0fdb25",
+    "publisher_provenance_sha256": "e6cf04da617387ff3d95b7eb2b8cc25a4df0058dbab736fe3869d061382280c1",
+    "receipt_id": "10b3a6de-07af-4c03-a009-b600b482101b",
+    "receipt_version": "1",
+    "revocation_epoch": 0,
+    "revocation_state_sha256": "cdaa6bd5abfb064ebf082387638c38445e6d6e857e024871166f67acb77d3490",
+    "state_version": 1,
+    "total_bytes": 506,
+    "trust_state_sha256": "d23c173519cab227986439f143553e6a57de42e192992ee23c18d962a9d2c89a"
+  },
+  "signature_algorithm": "ed25519",
+  "signature_b64": "aXvg5EZ/JrGqDL5Xxe/Fp4awkBTOLPuur4B9p+BqMPSfWALbXCkSNAgCjMt5QwvCuCM81oAgz7sUbY5fVpqaDg=="
+}

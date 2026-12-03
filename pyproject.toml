@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "modeltrust"
+version = "0.1.0"
+description = "Policy-bound signed admission receipts and verified Python loader gate for AI model artifacts"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "cryptography>=50.0.0,<52.0.0",
+    "numpy>=2.3.5,<2.6.0",
+    "pydantic==2.12.5",
+    "pyyaml==6.0.4",
+    "safetensors==0.7.0",
+]
+
+[project.optional-dependencies]
+modelaudit = ["modelaudit==0.2.59"]
+signing = ["model-signing==1.1.1"]
+integrations = ["modelaudit==0.2.59", "model-signing==1.1.1"]
+
+[project.scripts]
+modeltrust = "modeltrust.cli:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.170.27",
+    "mypy==1.19.1",
+    "pytest==9.0.3",
+    "ruff==0.15.22",
+    "types-pyyaml==6.0.12.20261122",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/modeltrust"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S105", "S106", "S108", "S603"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["modeltrust", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+disallow_any_generics = true
+mypy_path = "src"
+
+[tool.coverage.run]
+source = ["modeltrust"]
