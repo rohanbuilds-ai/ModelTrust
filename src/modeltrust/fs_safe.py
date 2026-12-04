@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from pathlib import Path
@@ -48,6 +49,116 @@ def check_ancestors_no_symlink_or_reparse(path: Path, *, check_leaf: bool = True
             check_not_symlink_or_reparse(anc)
 
 
+def _open_path_nofollow_posix(
+    abs_path: Path,
+    flags: int,
+    mode: int,
+    *,
+    error_code: ReasonCode,
+    label: str,
+) -> int:
+    """Walk ancestor directories via dir_fd + O_DIRECTORY | O_NOFOLLOW on POSIX."""
+    parts = abs_path.parts
+    if len(parts) < 2:
+        raise ModelTrustError(
+            ReasonCode.ERR_UNSAFE_FILE_TYPE,
+            f"{label} path is not a regular file: {abs_path}",
+        )
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    cur_fd: int | None = None
+    try:
+        cur_fd = os.open(parts[0], dir_flags)
+        for part in parts[1:-1]:
+            next_fd = os.open(part, dir_flags, dir_fd=cur_fd)
+            os.close(cur_fd)
+            cur_fd = next_fd
+        return os.open(parts[-1], flags | nofollow, mode, dir_fd=cur_fd)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ModelTrustError(
+                ReasonCode.ERR_SYMLINK_REJECTED,
+                f"Symlink rejected while opening {label} path {abs_path}: {exc}",
+                details={"path": str(abs_path)},
+            ) from exc
+        raise ModelTrustError(
+            error_code,
+            f"Cannot open {label} file {abs_path}: {exc}",
+        ) from exc
+    finally:
+        if cur_fd is not None:
+            os.close(cur_fd)
+
+
+def open_regular_file_nofollow(
+    path: Path,
+    flags: int,
+    mode: int = 0o600,
+    *,
+    error_code: ReasonCode,
+    label: str,
+    check_leaf: bool = True,
+) -> int:
+    """Safely open a regular file rejecting symlinks/reparse points and ancestor races."""
+    check_ancestors_no_symlink_or_reparse(path, check_leaf=check_leaf)
+    if (
+        os.name == "posix"
+        and os.open in os.supports_dir_fd
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+    ):
+        return _open_path_nofollow_posix(
+            Path(os.path.abspath(path)),
+            flags,
+            mode,
+            error_code=error_code,
+            label=label,
+        )
+
+    pre_lst = check_not_symlink_or_reparse(path) if os.path.lexists(path) else None
+    win_flags = flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, win_flags, mode)
+    except OSError as exc:
+        raise ModelTrustError(
+            error_code,
+            f"Cannot open {label} file {path}: {exc}",
+        ) from exc
+
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            raise ModelTrustError(
+                ReasonCode.ERR_UNSAFE_FILE_TYPE,
+                f"{label} path is not a regular file: {path}",
+            )
+        if is_reparse_point(fst):
+            raise ModelTrustError(
+                ReasonCode.ERR_SYMLINK_REJECTED,
+                f"Reparse point rejected while opening {label} path: {path}",
+                details={"path": str(path)},
+            )
+        check_ancestors_no_symlink_or_reparse(path, check_leaf=True)
+        post_lst = check_not_symlink_or_reparse(path)
+        if fst.st_ino != 0 and (fst.st_dev, fst.st_ino) != (post_lst.st_dev, post_lst.st_ino):
+            raise ModelTrustError(
+                ReasonCode.ERR_IO_OR_RACE,
+                f"Path identity changed during open of {label} file {path}",
+            )
+        if pre_lst is not None and fst.st_ino != 0 and (
+            fst.st_dev,
+            fst.st_ino,
+        ) != (pre_lst.st_dev, pre_lst.st_ino):
+            raise ModelTrustError(
+                ReasonCode.ERR_IO_OR_RACE,
+                f"Path identity changed before/after open of {label} file {path}",
+            )
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
 def read_bounded_regular_text(
     path: Path,
     *,
@@ -57,15 +168,13 @@ def read_bounded_regular_text(
     require_private_mode: bool = False,
 ) -> str:
     """Open a regular file with O_NOFOLLOW + ancestor checks and read bounded UTF-8 text."""
-    check_ancestors_no_symlink_or_reparse(path, check_leaf=True)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as exc:
-        raise ModelTrustError(
-            error_code,
-            f"Cannot open {label} file {path}: {exc}",
-        ) from exc
+    fd = open_regular_file_nofollow(
+        path,
+        os.O_RDONLY | getattr(os, "O_BINARY", 0),
+        error_code=error_code,
+        label=label,
+        check_leaf=True,
+    )
 
     try:
         with os.fdopen(fd, "rb", closefd=True) as fh:
@@ -110,16 +219,16 @@ def write_private_key_secure(path: Path, pem_text: str, *, exclusive: bool = Fal
         os.O_WRONLY
         | os.O_CREAT
         | (os.O_EXCL if exclusive else os.O_TRUNC)
-        | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_BINARY", 0)
     )
-    try:
-        fd = os.open(path, flags, 0o600)
-    except OSError as exc:
-        raise ModelTrustError(
-            ReasonCode.ERR_IO_OR_RACE,
-            f"Failed to open private key {path} for secure write: {exc}",
-        ) from exc
+    fd = open_regular_file_nofollow(
+        path,
+        flags,
+        0o600,
+        error_code=ReasonCode.ERR_IO_OR_RACE,
+        label="private key",
+        check_leaf=False,
+    )
     try:
         with os.fdopen(fd, "wb", closefd=True) as fh:
             fst = os.fstat(fh.fileno())
@@ -154,16 +263,16 @@ def write_regular_text_safe(path: Path, text: str) -> None:
         os.O_WRONLY
         | os.O_CREAT
         | os.O_TRUNC
-        | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_BINARY", 0)
     )
-    try:
-        fd = os.open(path, flags, 0o644)
-    except OSError as exc:
-        raise ModelTrustError(
-            ReasonCode.ERR_IO_OR_RACE,
-            f"Failed to open output file {path}: {exc}",
-        ) from exc
+    fd = open_regular_file_nofollow(
+        path,
+        flags,
+        0o644,
+        error_code=ReasonCode.ERR_IO_OR_RACE,
+        label="output",
+        check_leaf=False,
+    )
     try:
         with os.fdopen(fd, "wb", closefd=True) as fh:
             fst = os.fstat(fh.fileno())

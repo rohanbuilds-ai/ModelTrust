@@ -8,6 +8,7 @@ import importlib
 import importlib.metadata
 import importlib.util
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -42,6 +43,7 @@ from modeltrust.manifest import (
     staged_readonly_snapshot,
     validate_safetensors_bytes,
     verify_and_snapshot_manifest,
+    verify_snapshot_map,
 )
 from modeltrust.parsing import strict_parse_json
 from modeltrust.policy import ArtifactLimits
@@ -356,6 +358,47 @@ class BuiltinSafeTensorsScanner:
     scanner_version: str = "0.1.0"
 
     _SUSPICIOUS_CONFIG_KEYS = frozenset({"auto_map", "custom_pipelines", "trust_remote_code"})
+    _CHAT_TEMPLATE_KEYS = frozenset({"chat_template"})
+    _JINJA2_DELIM_RE = re.compile(r"(\{\{|\{%|\{#)")
+    _JINJA2_SSTI_RE = re.compile(
+        r"(__(?:class|mro|subclasses|globals|builtins|import|init|dict|code|"
+        r"getattribute|reduce|reduce_ex)__|"
+        r"\b(?:cycler|joiner|lipsum|namespace|os\.popen|os\.system|"
+        r"subprocess|eval|exec|__import__|getattr|open)\s*(?:\(|\.|\[|$|\b))",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _is_unsafe_jinja_template(cls, text: str) -> bool:
+        return bool(cls._JINJA2_DELIM_RE.search(text) and cls._JINJA2_SSTI_RE.search(text))
+
+    @classmethod
+    def _inspect_json_tree(cls, root_obj: Any, *, file_path: str) -> list[str]:
+        """Iteratively inspect nested JSON dicts/lists for remote-code keys and Jinja2 SSTI."""
+        findings: list[str] = []
+        stack: list[tuple[Any, str, bool]] = [(root_obj, "", False)]
+        while stack:
+            cur, cur_path, in_chat_template = stack.pop()
+            if isinstance(cur, dict):
+                for raw_key in sorted(cur.keys(), key=str, reverse=True):
+                    key_str = str(raw_key)
+                    val = cur[raw_key]
+                    child_path = f"{cur_path}.{key_str}" if cur_path else key_str
+                    if key_str in cls._SUSPICIOUS_CONFIG_KEYS:
+                        findings.append(f"DISALLOWED_REMOTE_CODE_KEY:{file_path}:{child_path}")
+                    child_in_chat = in_chat_template or (key_str in cls._CHAT_TEMPLATE_KEYS)
+                    stack.append((val, child_path, child_in_chat))
+            elif isinstance(cur, list):
+                for idx in range(len(cur) - 1, -1, -1):
+                    stack.append((cur[idx], f"{cur_path}[{idx}]", in_chat_template))
+            elif isinstance(cur, str) and cls._is_unsafe_jinja_template(cur):
+                tag = (
+                    "DISALLOWED_UNSAFE_CHAT_TEMPLATE"
+                    if in_chat_template
+                    else "DISALLOWED_UNSAFE_TEMPLATE"
+                )
+                findings.append(f"{tag}:{file_path}:{cur_path}")
+        return findings
 
     def scan(
         self,
@@ -370,7 +413,7 @@ class BuiltinSafeTensorsScanner:
     ) -> EvidenceRecord:
         ts = normalize_utc(now) if now is not None else utc_now()
         active_snapshots = (
-            snapshots
+            verify_snapshot_map(manifest, snapshots, limits=limits)
             if snapshots is not None
             else verify_and_snapshot_manifest(
                 root,
@@ -396,7 +439,7 @@ class BuiltinSafeTensorsScanner:
                         ReasonCode.ERR_BUDGET_EXCEEDED,
                         f"Total tensor count {total_tensors} exceeds max_tensors {max_tensors}",
                     )
-            elif entry.role in ("config", "metadata"):
+            elif entry.role in ("config", "metadata", "index"):
                 try:
                     raw_text = data.decode("utf-8")
                     parsed = strict_parse_json(
@@ -410,9 +453,7 @@ class BuiltinSafeTensorsScanner:
                 except UnicodeDecodeError as exc:
                     findings.append(f"INVALID_UTF8:{entry.path}:{exc}")
                     continue
-                for bad_key in sorted(self._SUSPICIOUS_CONFIG_KEYS):
-                    if bad_key in parsed:
-                        findings.append(f"DISALLOWED_REMOTE_CODE_KEY:{entry.path}:{bad_key}")
+                findings.extend(self._inspect_json_tree(parsed, file_path=entry.path))
 
         cfg_sha = canonical_sha256(
             {
@@ -422,6 +463,8 @@ class BuiltinSafeTensorsScanner:
                 "max_file_bytes": limits.max_file_bytes,
                 "max_total_bytes": limits.max_total_bytes,
                 "suspicious_keys": sorted(self._SUSPICIOUS_CONFIG_KEYS),
+                "scan_nested_json": True,
+                "chat_template_ssti_check": True,
             }
         )
         verdict: ScanVerdict = "FAIL" if findings else "PASS"
@@ -482,6 +525,15 @@ class Ed25519PublisherVerifier:
             at=ts,
             algorithm="ed25519",
         )
+        if bundle.signed_at < pub_key.not_before or bundle.signed_at >= pub_key.not_after:
+            raise ModelTrustError(
+                ReasonCode.ERR_KEY_EXPIRED,
+                "Publisher signature signed_at lies outside key validity window",
+                details={
+                    "key_id": bundle.key_id,
+                    "signed_at": bundle.signed_at.isoformat(),
+                },
+            )
         payload = canonical_sha256(
             {
                 "bundle_version": bundle.bundle_version,
@@ -690,7 +742,7 @@ class ModelAuditAdapter:
             )
 
         active_snapshots = (
-            snapshots
+            verify_snapshot_map(manifest, snapshots, limits=limits)
             if snapshots is not None
             else verify_and_snapshot_manifest(
                 root,
@@ -832,7 +884,11 @@ def sign_with_openssf_ecdsa(
         (
             ms_sign.Config()
             .use_elliptic_key_signer(private_key=priv_path)
-            .set_hashing_config(ms_hash.Config().set_allow_symlinks(False))
+            .set_hashing_config(
+                ms_hash.Config()
+                .set_allow_symlinks(False)
+                .set_ignored_paths(paths=(), ignore_git_paths=False)
+            )
             .sign(staged_dir, staged_out)
         )
         write_regular_text_safe(signature_out, staged_out.read_text(encoding="utf-8"))
@@ -849,12 +905,109 @@ class OpenSSFModelSigningAdapter:
     def is_available(self) -> bool:
         return importlib.util.find_spec("model_signing") is not None
 
+    @staticmethod
+    def _validate_oms_resources(
+        resources: list[Any],
+        *,
+        manifest: ArtifactManifest,
+        method: str,
+        serialization: dict[str, Any],
+    ) -> None:
+        """Ensure every manifest file is uniquely/contiguously covered by OMS descriptors."""
+        expected_sizes = {e.path: e.size for e in manifest.entries}
+        if method == "files":
+            if len(resources) != manifest.file_count:
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    "OMS bundle resource count does not match artifact manifest",
+                )
+            seen: set[str] = set()
+            for item in resources:
+                if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                    raise ModelTrustError(
+                        ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                        "OMS bundle contains malformed resource descriptor",
+                    )
+                name = item["name"]
+                if name not in expected_sizes or name in seen:
+                    raise ModelTrustError(
+                        ReasonCode.ERR_HASH_MISMATCH,
+                        f"OMS bundle resource {name!r} does not match manifest coverage",
+                    )
+                seen.add(name)
+            if seen != set(expected_sizes):
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    "OMS bundle does not cover all manifest files",
+                )
+            return
+
+        # Sharded serialization: verify shard_size and contiguous [0, size) coverage per file.
+        shard_size = serialization.get("shard_size")
+        if (
+            isinstance(shard_size, bool)
+            or not isinstance(shard_size, int | float)
+            or (isinstance(shard_size, float) and not shard_size.is_integer())
+            or int(shard_size) <= 0
+        ):
+            raise ModelTrustError(
+                ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                "OMS sharded bundle has invalid shard_size",
+            )
+
+        spans_by_path: dict[str, list[tuple[int, int]]] = {p: [] for p in expected_sizes}
+        for item in resources:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                raise ModelTrustError(
+                    ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                    "OMS bundle contains malformed shard resource descriptor",
+                )
+            parts = item["name"].rsplit(":", 2)
+            if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+                raise ModelTrustError(
+                    ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                    f"Malformed OMS shard resource name {item['name']!r}",
+                )
+            rel_path, start, end = parts[0], int(parts[1]), int(parts[2])
+            if rel_path not in expected_sizes or end <= start:
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    f"Invalid OMS shard range or path {item['name']!r}",
+                )
+            spans_by_path[rel_path].append((start, end))
+
+        for rel_path, expected_size in expected_sizes.items():
+            if expected_size == 0:
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    f"OMS sharded serialization cannot verify empty file {rel_path!r}",
+                )
+            spans = sorted(spans_by_path[rel_path])
+            if not spans:
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    f"OMS sharded bundle omits manifest file {rel_path!r}",
+                )
+            cursor = 0
+            for start, end in spans:
+                if start != cursor:
+                    raise ModelTrustError(
+                        ReasonCode.ERR_HASH_MISMATCH,
+                        f"OMS shard coverage gap/overlap for {rel_path!r} at {cursor}",
+                    )
+                cursor = end
+            if cursor != expected_size:
+                raise ModelTrustError(
+                    ReasonCode.ERR_HASH_MISMATCH,
+                    f"OMS shard coverage for {rel_path!r} ({cursor}) != {expected_size}",
+                )
+
     def _validate_oms_bundle_policy(
         self,
         signature_path: Path,
         manifest: ArtifactManifest,
-    ) -> tuple[dict[str, Any], str]:
-        """Read once via O_NOFOLLOW, validate OMS bundle, and return parsed dict + raw text."""
+    ) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        """Read once via O_NOFOLLOW, validate OMS policy, and return bundle, text, ser."""
         raw_text = read_bounded_regular_text(
             signature_path,
             max_bytes=MAX_CONFIG_BYTES,
@@ -892,19 +1045,53 @@ class OpenSSFModelSigningAdapter:
                 ReasonCode.ERR_PUBLISHER_UNTRUSTED,
                 "OMS statement missing predicate",
             )
-        serialization = predicate.get("serialization", {})
-        if isinstance(serialization, dict) and serialization.get("allow_symlinks") is True:
+        serialization = predicate.get("serialization")
+        if not isinstance(serialization, dict):
+            raise ModelTrustError(
+                ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                "OMS statement missing serialization metadata",
+            )
+        if serialization.get("allow_symlinks") is True:
             raise ModelTrustError(
                 ReasonCode.ERR_SYMLINK_REJECTED,
                 "OMS bundle with allow_symlinks=true is rejected by ModelTrust policy",
             )
+        if "ignore_paths" in serialization:
+            ignore_paths = serialization["ignore_paths"]
+            if ignore_paths is not None and ignore_paths != []:
+                raise ModelTrustError(
+                    ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                    "OMS bundle with non-empty serialization.ignore_paths is rejected by "
+                    "ModelTrust policy",
+                )
+        method = serialization.get("method")
+        if method not in ("files", "shards"):
+            raise ModelTrustError(
+                ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                f"Unsupported OMS serialization method: {method!r}",
+            )
+        hash_type = serialization.get("hash_type")
+        allowed_hashes = (
+            ("sha256", "blake2") if method == "shards" else ("sha256", "blake2", "blake3")
+        )
+        if hash_type not in allowed_hashes:
+            raise ModelTrustError(
+                ReasonCode.ERR_PUBLISHER_UNTRUSTED,
+                f"Unsupported OMS hash_type {hash_type!r} for method {method!r}",
+            )
         resources = predicate.get("resources")
-        if not isinstance(resources, list) or len(resources) != manifest.file_count:
+        if not isinstance(resources, list):
             raise ModelTrustError(
                 ReasonCode.ERR_HASH_MISMATCH,
-                "OMS bundle resource count does not match artifact manifest",
+                "OMS bundle missing resources list",
             )
-        return bundle, raw_text
+        self._validate_oms_resources(
+            resources,
+            manifest=manifest,
+            method=method,
+            serialization=serialization,
+        )
+        return bundle, raw_text, serialization
 
     def verify(
         self,
@@ -937,6 +1124,7 @@ class OpenSSFModelSigningAdapter:
                 "OMS ECDSA verification requires both publisher_id and key_id",
             )
 
+        ms_hash: Any = importlib.import_module("model_signing.hashing")
         ms_verify: Any = importlib.import_module("model_signing.verifying")
 
         ts = normalize_utc(now) if now is not None else utc_now()
@@ -945,7 +1133,11 @@ class OpenSSFModelSigningAdapter:
 
         effective_limits = limits or ArtifactLimits()
         if snapshots is not None:
-            active_snapshots = snapshots
+            active_snapshots = verify_snapshot_map(
+                manifest,
+                snapshots,
+                limits=effective_limits,
+            )
         elif artifact_dir is not None:
             active_snapshots = verify_and_snapshot_manifest(
                 artifact_dir,
@@ -959,7 +1151,29 @@ class OpenSSFModelSigningAdapter:
                 "OMS verification requires snapshots or artifact_dir",
             )
 
-        bundle_data, raw_sig_text = self._validate_oms_bundle_policy(signature_path, manifest)
+        bundle_data, raw_sig_text, serialization = self._validate_oms_bundle_policy(
+            signature_path, manifest
+        )
+        hash_type = str(serialization["hash_type"])
+        if serialization["method"] == "shards":
+            hashing_cfg = (
+                ms_hash.Config()
+                .use_shard_serialization(
+                    hashing_algorithm=hash_type,
+                    shard_size=int(serialization["shard_size"]),
+                    allow_symlinks=False,
+                )
+                .set_ignored_paths(paths=(), ignore_git_paths=False)
+            )
+        else:
+            hashing_cfg = (
+                ms_hash.Config()
+                .use_file_serialization(
+                    hashing_algorithm=hash_type,
+                    allow_symlinks=False,
+                )
+                .set_ignored_paths(paths=(), ignore_git_paths=False)
+            )
 
         pub_rec = trust_state.resolve_publisher(
             key_id,
@@ -979,6 +1193,7 @@ class OpenSSFModelSigningAdapter:
                 (
                     ms_verify.Config()
                     .use_elliptic_key_verifier(public_key=pub_path)
+                    .set_hashing_config(hashing_cfg)
                     .set_ignore_unsigned_files(False)
                     .verify(staged_dir, staged_sig_path)
                 )

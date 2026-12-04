@@ -2,6 +2,16 @@
 
 All notable changes to ModelTrust are documented in this file.
 
+## [0.1.1] - 2026-12-04
+
+### Security & Hardening
+- Rejected OpenSSF Model Signing bundles specifying non-empty `serialization.ignore_paths` and enforced complete per-file / contiguous shard coverage against the approved manifest (`evidence.py`).
+- Enforced `Ed25519PublisherVerifier` key validity bounds (`[not_before, not_after)`) on `bundle.signed_at` (`evidence.py`).
+- Re-verified caller-supplied `snapshots` inside `evaluate_and_admit` against manifest sizes and SHA-256 digests (`admission.py`, `manifest.py`).
+- Hardened `BuiltinSafeTensorsScanner` and `validate_safetensors_bytes` to detect trailing bytes on zero-tensor files, nested remote-code keys, shard-index anomalies, and Jinja2 SSTI patterns in `chat_template` (`manifest.py`, `evidence.py`).
+- Added POSIX `dir_fd` (`O_DIRECTORY | O_NOFOLLOW`) ancestor traversal and Windows post-open reparse/file-identity verification (`fs_safe.py`).
+- Replaced static expiring `examples/demo/` artifacts with reproducible on-demand generation via `examples/generate_demo.py --out-dir ...` while preserving strict production 30-day receipt TTL enforcement.
+
 ## [0.1.0] - 2026-12-03
 
 Initial public release candidate of **ModelTrust Gate**: policy-bound signed admission receipts and verified SafeTensors NumPy loading.

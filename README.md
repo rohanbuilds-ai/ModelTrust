@@ -1,4 +1,4 @@
-# ModelTrust Gate (`v0.1.0`)
+# ModelTrust Gate (`v0.1.1`)
 
 **Policy-bound signed admission receipts, real scanner/provenance integrations, and a verified Python loader gate for SafeTensors model artifacts.**
 
@@ -7,9 +7,9 @@ ModelTrust closes the security gap between offline scanning/signing and Python r
 1. **Deterministic multi-file manifests (`modeltrust.manifest`):** SHA-256 file inventory under strict path-safety, `O_NOFOLLOW`/reparse-point/ancestor-symlink rejection, SafeTensors shard-index verification, and bounded count/byte/per-file budgets.
 2. **Versioned policy & operator trust state (`modeltrust.policy`, `modeltrust.trust`):** Canonical SHA-256 digests over policy, trust store, and monotonic revocation state, enforcing disjoint key roles across **receipt issuers** (Ed25519), **publishers** (Ed25519 / ECDSA), and **authenticated scanners** (Ed25519).
 3. **Real security integrations (`modeltrust.evidence`):**
-   - **Built-in SafeTensors static inspector** (`BuiltinSafeTensorsScanner`) and **Ed25519 publisher verifier** (`Ed25519PublisherVerifier`).
+   - **Built-in SafeTensors static inspector** (`BuiltinSafeTensorsScanner`) and **Ed25519 publisher verifier** (`Ed25519PublisherVerifier`, enforcing `[not_before, not_after)` on `signed_at` and verifying SafeTensors headers including zero-tensor trailing-byte rejection, nested JSON remote-code keys, shard indexes, and Jinja2 SSTI patterns in `chat_template`).
    - **Promptfoo ModelAudit** (`ModelAuditAdapter`, optional extra `modelaudit`): runs `python -E -s -m modelaudit scan ... --format json --quiet --no-triage --strict --no-cache` offline with a scrubbed non-secret environment, timeout, and incremental output caps over a read-only copy of the exact verified snapshot.
-   - **OpenSSF Model Signing** (`OpenSSFModelSigningAdapter`, optional extra `signing`): verifies ECDSA DSSE/in-toto bundles over staged verified snapshot and signature bytes, enforcing `set_ignore_unsigned_files(False)` and rejecting `allow_symlinks=true` bundles. *(Sigstore OIDC verification is disabled fail-closed in `v0.1.0` pending offline CI fixtures.)*
+   - **OpenSSF Model Signing** (`OpenSSFModelSigningAdapter`, optional extra `signing`): verifies ECDSA DSSE/in-toto bundles over staged verified snapshot and signature bytes, enforcing `set_ignore_unsigned_files(False)`, rejecting `allow_symlinks=true` and non-empty `serialization.ignore_paths` bundles, and validating full manifest file/shard coverage. *(Sigstore OIDC verification is disabled fail-closed in `v0.1.0` pending offline CI fixtures.)*
    - **Fail-closed guarantees:** Unsigned caller-supplied scanner JSON is rejected (`ERR_EVIDENCE_FORGED`), mock/deferred evidence is unconditionally rejected (`ERR_EVIDENCE_UNTRUSTED_MOCK`), and unavailable integrations fail closed (`ERR_INTEGRATION_UNAVAILABLE`).
 4. **Policy-bound Ed25519 receipts & verified SafeTensors NumPy loader (`modeltrust.receipt`, `modeltrust.admission`, `modeltrust.loader`):** Revalidates receipts against live policy and trust state, captures immutable in-memory byte snapshots once without reopening mutable paths, and parses all shards atomically before returning tensors.
 
@@ -31,9 +31,11 @@ pip install "modeltrust[integrations]"
 uv sync --locked --extra integrations
 ```
 
-Verify and load the committed synthetic SafeTensors demonstration bundle (contains **zero** private keys):
+Generate a fresh synthetic SafeTensors demonstration bundle (with a strict 30-day receipt TTL and **zero** private keys persisted) and verify/load it:
 
 ```bash
+uv run --no-sync python examples/generate_demo.py --out-dir examples/demo
+
 uv run --no-sync modeltrust verify-receipt \
   --receipt examples/demo/control_plane/receipt.json \
   --manifest examples/demo/control_plane/manifest.json \
@@ -91,7 +93,7 @@ tensors = loaded.merged_tensors()
 
 - [SECURITY.md](SECURITY.md) — Vulnerability disclosure & subprocess isolation boundaries
 - [THREAT_MODEL.md](THREAT_MODEL.md) — Trust boundaries, verified controls, and non-goals
-- [CHANGELOG.md](CHANGELOG.md) — Release notes (`v0.1.0`)
+- [CHANGELOG.md](CHANGELOG.md) — Release notes (`v0.1.1`)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, non-skipping integration policy, and security checks
 - [ROADMAP.md](ROADMAP.md) — Deferred post-`v0.1.0` capabilities
 - [LICENSE](LICENSE) — Apache License 2.0

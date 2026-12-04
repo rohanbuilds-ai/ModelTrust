@@ -16,7 +16,11 @@ from modeltrust.evidence import (
     SignedEvidenceEnvelope,
     verify_signed_evidence,
 )
-from modeltrust.manifest import ArtifactManifest, verify_and_snapshot_manifest
+from modeltrust.manifest import (
+    ArtifactManifest,
+    verify_and_snapshot_manifest,
+    verify_snapshot_map,
+)
 from modeltrust.policy import AdmissionPolicy, LoaderRestrictions
 from modeltrust.receipt import (
     AdmissionReceipt,
@@ -197,7 +201,11 @@ def evaluate_and_admit(
 
     # Capture one verified immutable snapshot so scanners and admission inspect identical bytes.
     active_snapshots = (
-        snapshots
+        verify_snapshot_map(
+            manifest,
+            snapshots,
+            limits=snapshot_limits,
+        )
         if snapshots is not None
         else verify_and_snapshot_manifest(
             artifact_dir,

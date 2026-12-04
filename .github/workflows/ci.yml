@@ -67,18 +67,39 @@ jobs:
         run: uv run --no-sync python benchmarks/run_conformance.py --out conformance-ci.json
 
       - name: Run synthetic CLI demo verification & load
-        shell: bash
+        shell: python
         run: |
-          uv run --no-sync modeltrust verify-receipt \
-            --receipt examples/demo/control_plane/receipt.json \
-            --manifest examples/demo/control_plane/manifest.json \
-            --policy examples/demo/control_plane/policy.yaml \
-            --trust-state examples/demo/control_plane/trust_state.yaml
-          uv run --no-sync modeltrust load examples/demo/model_package \
-            --manifest examples/demo/control_plane/manifest.json \
-            --receipt examples/demo/control_plane/receipt.json \
-            --policy examples/demo/control_plane/policy.yaml \
-            --trust-state examples/demo/control_plane/trust_state.yaml
+          import subprocess, sys, tempfile
+          from pathlib import Path
+
+          with tempfile.TemporaryDirectory(prefix="modeltrust-demo-") as td:
+              demo_dir = Path(td)
+              cp = demo_dir / "control_plane"
+              pkg = demo_dir / "model_package"
+              commands = [
+                  [
+                      "uv", "run", "--no-sync", "python",
+                      "examples/generate_demo.py", "--out-dir", str(demo_dir),
+                  ],
+                  [
+                      "uv", "run", "--no-sync", "modeltrust", "verify-receipt",
+                      "--receipt", str(cp / "receipt.json"),
+                      "--manifest", str(cp / "manifest.json"),
+                      "--policy", str(cp / "policy.yaml"),
+                      "--trust-state", str(cp / "trust_state.yaml"),
+                  ],
+                  [
+                      "uv", "run", "--no-sync", "modeltrust", "load", str(pkg),
+                      "--manifest", str(cp / "manifest.json"),
+                      "--receipt", str(cp / "receipt.json"),
+                      "--policy", str(cp / "policy.yaml"),
+                      "--trust-state", str(cp / "trust_state.yaml"),
+                  ],
+              ]
+              for cmd in commands:
+                  proc = subprocess.run(cmd, check=False)
+                  if proc.returncode != 0:
+                      sys.exit(proc.returncode)
 
   core-only-and-dist:
     name: Core Fail-Closed & Package Build (Py${{ matrix.python-version }})
@@ -114,16 +135,17 @@ jobs:
         run: |
           uv venv --python ${{ matrix.python-version }} /tmp/clean-wheel-env
           uv pip install --python /tmp/clean-wheel-env/bin/python dist/*.whl
+          /tmp/clean-wheel-env/bin/python examples/generate_demo.py --out-dir /tmp/clean-demo
           /tmp/clean-wheel-env/bin/modeltrust verify-receipt \
-            --receipt examples/demo/control_plane/receipt.json \
-            --manifest examples/demo/control_plane/manifest.json \
-            --policy examples/demo/control_plane/policy.yaml \
-            --trust-state examples/demo/control_plane/trust_state.yaml
-          /tmp/clean-wheel-env/bin/modeltrust load examples/demo/model_package \
-            --manifest examples/demo/control_plane/manifest.json \
-            --receipt examples/demo/control_plane/receipt.json \
-            --policy examples/demo/control_plane/policy.yaml \
-            --trust-state examples/demo/control_plane/trust_state.yaml
+            --receipt /tmp/clean-demo/control_plane/receipt.json \
+            --manifest /tmp/clean-demo/control_plane/manifest.json \
+            --policy /tmp/clean-demo/control_plane/policy.yaml \
+            --trust-state /tmp/clean-demo/control_plane/trust_state.yaml
+          /tmp/clean-wheel-env/bin/modeltrust load /tmp/clean-demo/model_package \
+            --manifest /tmp/clean-demo/control_plane/manifest.json \
+            --receipt /tmp/clean-demo/control_plane/receipt.json \
+            --policy /tmp/clean-demo/control_plane/policy.yaml \
+            --trust-state /tmp/clean-demo/control_plane/trust_state.yaml
 
       - name: Verify clean installation of source distribution
         run: |

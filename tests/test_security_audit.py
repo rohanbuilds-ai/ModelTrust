@@ -354,3 +354,139 @@ def test_cli_keygen_refuses_overwrite_and_manifest_role_spoof_rejected(
     with pytest.raises(ModelTrustError) as exc_man:
         load_manifest(bad_man_path)
     assert exc_man.value.reason_code == ReasonCode.ERR_MANIFEST_INVALID
+
+
+def test_evaluate_and_admit_rejects_tampered_snapshots(
+    valid_bundle: BundleFixture,
+) -> None:
+    from modeltrust.admission import evaluate_and_admit
+    from modeltrust.evidence import BuiltinSafeTensorsScanner
+    from modeltrust.manifest import verify_and_snapshot_manifest
+
+    real_snaps = verify_and_snapshot_manifest(
+        valid_bundle.model_dir,
+        valid_bundle.manifest,
+        limits=valid_bundle.policy.artifact_limits,
+        snapshot_bytes=True,
+    )
+    tampered_snaps = dict(real_snaps)
+    tampered_snaps["config.json"] = b'{"architectures": ["Tampered"]}'
+
+    with pytest.raises(ModelTrustError) as exc_tamper:
+        evaluate_and_admit(
+            artifact_dir=valid_bundle.model_dir,
+            manifest=valid_bundle.manifest,
+            policy=valid_bundle.policy,
+            trust_state=valid_bundle.trust_state,
+            scanners=(BuiltinSafeTensorsScanner(),),
+            issuer_id=valid_bundle.issuer_id,
+            issuer_key_id=valid_bundle.issuer_key_id,
+            issuer_private_pem=valid_bundle.issuer_priv,
+            now=valid_bundle.now,
+            snapshots=tampered_snaps,
+        )
+    assert exc_tamper.value.reason_code == ReasonCode.ERR_HASH_MISMATCH
+
+    missing_snaps = {k: v for k, v in real_snaps.items() if k != "config.json"}
+    with pytest.raises(ModelTrustError) as exc_missing:
+        evaluate_and_admit(
+            artifact_dir=valid_bundle.model_dir,
+            manifest=valid_bundle.manifest,
+            policy=valid_bundle.policy,
+            trust_state=valid_bundle.trust_state,
+            scanners=(BuiltinSafeTensorsScanner(),),
+            issuer_id=valid_bundle.issuer_id,
+            issuer_key_id=valid_bundle.issuer_key_id,
+            issuer_private_pem=valid_bundle.issuer_priv,
+            now=valid_bundle.now,
+            snapshots=missing_snaps,
+        )
+    assert exc_missing.value.reason_code == ReasonCode.ERR_MISSING_FILE
+
+
+def test_generate_demo_creates_valid_bundle_without_private_keys_and_enforces_ttl(
+    tmp_path: Path,
+) -> None:
+    from datetime import UTC, datetime
+
+    from examples.generate_demo import generate_demo
+
+    from modeltrust.admission import revalidate_receipt
+    from modeltrust.loader import load_verified_safetensors_numpy
+    from modeltrust.manifest import load_manifest
+    from modeltrust.policy import load_policy
+    from modeltrust.receipt import load_receipt
+    from modeltrust.trust import load_trust_state
+
+    demo_dir = tmp_path / "fresh_demo"
+    fixed_ts = datetime(2028, 6, 15, 12, 0, 0, tzinfo=UTC)
+    generate_demo(demo_dir, now=fixed_ts)
+
+    for p in demo_dir.rglob("*"):
+        if p.is_file():
+            content = p.read_text(encoding="utf-8", errors="ignore")
+            assert "PRIVATE KEY" not in content, f"Private key leaked in {p}"
+
+    cp = demo_dir / "control_plane"
+    manifest = load_manifest(cp / "manifest.json")
+    receipt = load_receipt(cp / "receipt.json")
+    policy = load_policy(cp / "policy.yaml")
+    trust_state = load_trust_state(cp / "trust_state.yaml")
+
+    decision = revalidate_receipt(
+        receipt=receipt,
+        manifest=manifest,
+        policy=policy,
+        trust_state=trust_state,
+        now=fixed_ts,
+    )
+    assert decision.allowed is True
+
+    loaded = load_verified_safetensors_numpy(
+        artifact_dir=demo_dir / "model_package",
+        manifest=manifest,
+        receipt=receipt,
+        policy=policy,
+        trust_state=trust_state,
+        now=fixed_ts,
+    )
+    assert set(loaded.merged_tensors()) == {"embed.weight", "head.weight"}
+
+    # Strict 30-day TTL must still reject expired receipts
+    with pytest.raises(ModelTrustError) as exc_exp:
+        revalidate_receipt(
+            receipt=receipt,
+            manifest=manifest,
+            policy=policy,
+            trust_state=trust_state,
+            now=fixed_ts + timedelta(days=30, seconds=1),
+        )
+    assert exc_exp.value.reason_code == ReasonCode.ERR_RECEIPT_EXPIRED
+
+
+def test_fs_safe_open_regular_file_nofollow_rejects_symlink_or_junction(
+    tmp_path: Path,
+) -> None:
+    from modeltrust.fs_safe import open_regular_file_nofollow
+
+    real_dir = tmp_path / "real_dir"
+    real_dir.mkdir()
+    real_file = real_dir / "secret.txt"
+    real_file.write_text("ok", encoding="utf-8")
+
+    alias_dir = tmp_path / "alias_dir"
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(real_dir), str(alias_dir))
+    else:
+        os.symlink(real_dir, alias_dir)
+
+    with pytest.raises(ModelTrustError) as exc_anc:
+        open_regular_file_nofollow(
+            alias_dir / "secret.txt",
+            os.O_RDONLY | getattr(os, "O_BINARY", 0),
+            error_code=ReasonCode.ERR_IO_OR_RACE,
+            label="test",
+        )
+    assert exc_anc.value.reason_code == ReasonCode.ERR_SYMLINK_REJECTED

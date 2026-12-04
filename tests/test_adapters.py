@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from safetensors.numpy import save as safetensors_save_bytes
 
 from modeltrust.admission import evaluate_and_admit
-from modeltrust.crypto import generate_ecdsa_p256_keypair
+from modeltrust.crypto import generate_ecdsa_p256_keypair, generate_ed25519_keypair
 from modeltrust.errors import ModelTrustError, ReasonCode
 from modeltrust.evidence import (
     BuiltinSafeTensorsScanner,
+    Ed25519PublisherVerifier,
     ModelAuditAdapter,
     OpenSSFModelSigningAdapter,
+    sign_manifest_as_publisher,
     sign_with_openssf_ecdsa,
 )
 from modeltrust.loader import load_verified_safetensors_numpy
@@ -309,3 +314,294 @@ def test_openssf_sigstore_oidc_disabled_fail_closed_in_v0_1(
             sigstore_trust_config=trust_cfg,
         )
     assert exc_cfg.value.reason_code == ReasonCode.ERR_INTEGRATION_UNAVAILABLE
+
+
+def _resign_oms_bundle(bundle: dict[str, object], stmt: dict[str, object], ec_priv_pem: str) -> str:
+    """Helper to sign a modified OMS DSSE payload with an ECDSA private key."""
+    dsse = bundle["dsseEnvelope"]
+    assert isinstance(dsse, dict)
+    payload_bytes = json.dumps(stmt).encode("utf-8")
+    payload_type = str(dsse["payloadType"])
+    pae = (
+        f"DSSEv1 {len(payload_type)} {payload_type} {len(payload_bytes)} ".encode("ascii")
+        + payload_bytes
+    )
+    priv_obj = serialization.load_pem_private_key(ec_priv_pem.encode("utf-8"), password=None)
+    assert isinstance(priv_obj, ec.EllipticCurvePrivateKey)
+    sig_bytes = priv_obj.sign(pae, ec.ECDSA(hashes.SHA256()))
+    dsse["payload"] = base64.b64encode(payload_bytes).decode("ascii")
+    sigs = dsse["signatures"]
+    assert isinstance(sigs, list) and isinstance(sigs[0], dict)
+    sigs[0]["sig"] = base64.b64encode(sig_bytes).decode("ascii")
+    return json.dumps(bundle)
+
+
+def test_real_openssf_rejects_ignore_paths_and_duplicate_descriptor_bypass(
+    tmp_path: Path,
+    valid_bundle: BundleFixture,
+) -> None:
+    pkg = tmp_path / "pkg_bypass"
+    pkg.mkdir()
+    (pkg / "model.safetensors").write_bytes(
+        safetensors_save_bytes({"w": np.array([1.0], dtype=np.float32)})
+    )
+    (pkg / "config.json").write_text(json.dumps({"architectures": ["Benign"]}), encoding="utf-8")
+    m_benign = build_manifest(pkg, limits=valid_bundle.policy.artifact_limits)
+
+    ec_kid, ec_priv, ec_pub = generate_ecdsa_p256_keypair()
+    orig_sig = tmp_path / "orig.sig"
+    sign_with_openssf_ecdsa(
+        artifact_dir=pkg,
+        manifest=m_benign,
+        limits=valid_bundle.policy.artifact_limits,
+        ecdsa_private_pem=ec_priv,
+        signature_out=orig_sig,
+    )
+
+    bundle = json.loads(orig_sig.read_text(encoding="utf-8"))
+    stmt = json.loads(base64.b64decode(bundle["dsseEnvelope"]["payload"]).decode("utf-8"))
+    model_res = next(r for r in stmt["predicate"]["resources"] if r["name"] == "model.safetensors")
+    digest_bytes = bytes.fromhex(model_res["digest"])
+    stmt["subject"][0]["digest"]["sha256"] = hashlib.sha256(digest_bytes + digest_bytes).hexdigest()
+    stmt["predicate"]["serialization"]["ignore_paths"] = ["config.json"]
+    stmt["predicate"]["resources"] = [
+        model_res,
+        {
+            "name": "./model.safetensors",
+            "digest": model_res["digest"],
+            "algorithm": model_res["algorithm"],
+        },
+    ]
+    bypass_sig = tmp_path / "bypass.sig"
+    bypass_sig.write_text(_resign_oms_bundle(bundle, stmt, ec_priv), encoding="utf-8")
+
+    # Tamper excluded config.json
+    (pkg / "config.json").write_text(
+        json.dumps({"auto_map": {"AutoModel": "evil.Exec"}}),
+        encoding="utf-8",
+    )
+    m_tampered = build_manifest(pkg, limits=valid_bundle.policy.artifact_limits)
+
+    pub_rec = KeyRecord(
+        key_id=ec_kid,
+        role="publisher",
+        algorithm="ecdsa",
+        owner_id="oms-bypass-pub",
+        public_key_pem=ec_pub,
+        active=True,
+        not_before=valid_bundle.now - timedelta(hours=1),
+        not_after=valid_bundle.now + timedelta(days=30),
+    )
+    trust_state = valid_bundle.trust_state.model_copy(
+        update={"trusted_publishers": (pub_rec,)}
+    )
+
+    with pytest.raises(ModelTrustError) as exc_info:
+        OpenSSFModelSigningAdapter().verify(
+            bypass_sig,
+            m_tampered,
+            trust_state,
+            limits=valid_bundle.policy.artifact_limits,
+            now=valid_bundle.now,
+            artifact_dir=pkg,
+            publisher_id="oms-bypass-pub",
+            key_id=ec_kid,
+        )
+    assert exc_info.value.reason_code == ReasonCode.ERR_PUBLISHER_UNTRUSTED
+
+    # Also verify duplicate/alias descriptors WITHOUT ignore_paths fail resource validation
+    stmt_dup = json.loads(json.dumps(stmt))
+    del stmt_dup["predicate"]["serialization"]["ignore_paths"]
+    dup_sig = tmp_path / "dup_res.sig"
+    dup_sig.write_text(_resign_oms_bundle(bundle, stmt_dup, ec_priv), encoding="utf-8")
+    with pytest.raises(ModelTrustError) as exc_dup:
+        OpenSSFModelSigningAdapter().verify(
+            dup_sig,
+            m_tampered,
+            trust_state,
+            limits=valid_bundle.policy.artifact_limits,
+            now=valid_bundle.now,
+            artifact_dir=pkg,
+            publisher_id="oms-bypass-pub",
+            key_id=ec_kid,
+        )
+    assert exc_dup.value.reason_code == ReasonCode.ERR_HASH_MISMATCH
+
+
+def test_real_openssf_accepts_valid_sharded_bundle_and_rejects_shard_mismatch(
+    tmp_path: Path,
+    valid_bundle: BundleFixture,
+) -> None:
+    import model_signing.hashing as msh
+    import model_signing.signing as mss
+
+    pkg = tmp_path / "pkg_sharded"
+    pkg.mkdir()
+    w_bytes = safetensors_save_bytes({"w": np.zeros((1024,), dtype=np.float32)})
+    (pkg / "model.safetensors").write_bytes(w_bytes)
+    (pkg / "config.json").write_text(json.dumps({"architectures": ["Clean"]}), encoding="utf-8")
+    manifest = build_manifest(pkg, limits=valid_bundle.policy.artifact_limits)
+
+    ec_kid, ec_priv, ec_pub = generate_ecdsa_p256_keypair()
+    priv_p = tmp_path / "ec.priv.pem"
+    priv_p.write_text(ec_priv, encoding="utf-8")
+    shard_sig = tmp_path / "sharded.sig"
+    shard_size = (len(w_bytes) // 2) + 100
+    (
+        mss.Config()  # type: ignore[no-untyped-call]
+        .use_elliptic_key_signer(private_key=priv_p)
+        .set_hashing_config(
+            msh.Config()  # type: ignore[no-untyped-call]
+            .use_shard_serialization(shard_size=shard_size, allow_symlinks=False)
+            .set_ignored_paths(paths=(), ignore_git_paths=False)
+        )
+        .sign(pkg, shard_sig)
+    )
+
+    pub_rec = KeyRecord(
+        key_id=ec_kid,
+        role="publisher",
+        algorithm="ecdsa",
+        owner_id="oms-shard-pub",
+        public_key_pem=ec_pub,
+        active=True,
+        not_before=valid_bundle.now - timedelta(hours=1),
+        not_after=valid_bundle.now + timedelta(days=30),
+    )
+    trust_state = valid_bundle.trust_state.model_copy(
+        update={"trusted_publishers": (pub_rec,)}
+    )
+
+    prov = OpenSSFModelSigningAdapter().verify(
+        shard_sig,
+        manifest,
+        trust_state,
+        limits=valid_bundle.policy.artifact_limits,
+        now=valid_bundle.now,
+        artifact_dir=pkg,
+        publisher_id="oms-shard-pub",
+        key_id=ec_kid,
+    )
+    assert prov.verified is True
+
+    # Drop config.json shard descriptor -> must fail with ERR_HASH_MISMATCH
+    bundle = json.loads(shard_sig.read_text(encoding="utf-8"))
+    stmt = json.loads(base64.b64decode(bundle["dsseEnvelope"]["payload"]).decode("utf-8"))
+    stmt["predicate"]["resources"] = [
+        r for r in stmt["predicate"]["resources"] if not r["name"].startswith("config.json:")
+    ]
+    h = hashlib.sha256()
+    for r in stmt["predicate"]["resources"]:
+        h.update(bytes.fromhex(r["digest"]))
+    stmt["subject"][0]["digest"]["sha256"] = h.hexdigest()
+    bad_shard_sig = tmp_path / "bad_shard.sig"
+    bad_shard_sig.write_text(_resign_oms_bundle(bundle, stmt, ec_priv), encoding="utf-8")
+
+    with pytest.raises(ModelTrustError) as exc_shard:
+        OpenSSFModelSigningAdapter().verify(
+            bad_shard_sig,
+            manifest,
+            trust_state,
+            limits=valid_bundle.policy.artifact_limits,
+            now=valid_bundle.now,
+            artifact_dir=pkg,
+            publisher_id="oms-shard-pub",
+            key_id=ec_kid,
+        )
+    assert exc_shard.value.reason_code == ReasonCode.ERR_HASH_MISMATCH
+
+
+def test_builtin_scanner_flags_nested_remote_code_index_and_unsafe_chat_template(
+    tmp_path: Path,
+) -> None:
+    limits = ArtifactLimits()
+
+    # 1. Benign standard chat_template must pass
+    clean_pkg = tmp_path / "clean_chat"
+    clean_pkg.mkdir()
+    (clean_pkg / "model.safetensors").write_bytes(
+        safetensors_save_bytes({"w": np.array([1.0], dtype=np.float32)})
+    )
+    (clean_pkg / "tokenizer_config.json").write_text(
+        json.dumps(
+            {"chat_template": "{% for m in messages %}{{ m['content'] }}{% endfor %}"}
+        ),
+        encoding="utf-8",
+    )
+    clean_manifest = build_manifest(clean_pkg, limits=limits)
+    clean_ev = BuiltinSafeTensorsScanner().scan(clean_pkg, clean_manifest, limits=limits)
+    assert clean_ev.verdict == "PASS"
+
+    # 2. Nested auto_map, index metadata trust_remote_code, and Jinja2 SSTI chat_template must fail
+    evil_pkg = tmp_path / "evil_nested"
+    evil_pkg.mkdir()
+    (evil_pkg / "model.safetensors").write_bytes(
+        safetensors_save_bytes({"w": np.array([1.0], dtype=np.float32)})
+    )
+    (evil_pkg / "config.json").write_text(
+        json.dumps({"nested": [{"auto_map": {"AutoModel": "evil.Remote"}}]}),
+        encoding="utf-8",
+    )
+    (evil_pkg / "model.safetensors.index.json").write_text(
+        json.dumps(
+            {
+                "weight_map": {"w": "model.safetensors"},
+                "metadata": {"trust_remote_code": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (evil_pkg / "tokenizer_config.json").write_text(
+        json.dumps(
+            {"chat_template": "{{ cycler.__init__.__globals__.os.popen('id').read() }}"}
+        ),
+        encoding="utf-8",
+    )
+    evil_manifest = build_manifest(evil_pkg, limits=limits)
+    evil_ev = BuiltinSafeTensorsScanner().scan(evil_pkg, evil_manifest, limits=limits)
+    assert evil_ev.verdict == "FAIL"
+    assert any("config.json:nested[0].auto_map" in f for f in evil_ev.findings)
+    assert any(
+        "model.safetensors.index.json:metadata.trust_remote_code" in f
+        for f in evil_ev.findings
+    )
+    assert any("DISALLOWED_UNSAFE_CHAT_TEMPLATE" in f for f in evil_ev.findings)
+
+
+def test_ed25519_publisher_verifier_rejects_signed_at_outside_key_window(
+    valid_bundle: BundleFixture,
+    tmp_path: Path,
+) -> None:
+    pub_kid, pub_priv, pub_pub = generate_ed25519_keypair()
+    pub_rec = KeyRecord(
+        key_id=pub_kid,
+        role="publisher",
+        owner_id="window-pub",
+        public_key_pem=pub_pub,
+        active=True,
+        not_before=valid_bundle.now - timedelta(minutes=10),
+        not_after=valid_bundle.now + timedelta(days=1),
+    )
+    trust_state = valid_bundle.trust_state.model_copy(update={"trusted_publishers": (pub_rec,)})
+
+    for bad_signed_at in (
+        valid_bundle.now - timedelta(hours=1),  # before not_before
+        valid_bundle.now + timedelta(days=2),  # after not_after
+    ):
+        bundle = sign_manifest_as_publisher(
+            manifest_sha256=valid_bundle.manifest.manifest_sha256,
+            publisher_id="window-pub",
+            key_id=pub_kid,
+            private_pem=pub_priv,
+            signed_at=bad_signed_at,
+        )
+        sig_path = tmp_path / f"pub_{bad_signed_at.timestamp()}.json"
+        sig_path.write_text(json.dumps(bundle.model_dump(mode="json")), encoding="utf-8")
+        with pytest.raises(ModelTrustError) as exc_info:
+            Ed25519PublisherVerifier().verify(
+                sig_path,
+                valid_bundle.manifest,
+                trust_state,
+                now=valid_bundle.now,
+            )
+        assert exc_info.value.reason_code == ReasonCode.ERR_KEY_EXPIRED

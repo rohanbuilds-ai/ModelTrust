@@ -22,6 +22,7 @@ from modeltrust.fs_safe import (
     check_ancestors_no_symlink_or_reparse,
     check_not_symlink_or_reparse,
     load_structured_file,
+    open_regular_file_nofollow,
 )
 from modeltrust.parsing import strict_parse_json
 from modeltrust.policy import ArtifactLimits
@@ -221,7 +222,7 @@ def validate_safetensors_bytes(
             )
         prev_end = end
 
-    if spans and prev_end != payload_len:
+    if prev_end != payload_len:
         raise ModelTrustError(
             ReasonCode.ERR_SAFETENSORS_INVALID,
             f"Trailing unreferenced bytes in SafeTensors payload {filename!r}",
@@ -311,15 +312,13 @@ def _open_regular_file_bytes(
     read_bytes: bool,
 ) -> tuple[int, str, bytes | None]:
     """Open regular file safely (O_NOFOLLOW), verify fstat, hash and optionally snapshot."""
-    check_ancestors_no_symlink_or_reparse(path, check_leaf=True)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as exc:
-        raise ModelTrustError(
-            ReasonCode.ERR_IO_OR_RACE,
-            f"Failed to open {path}: {exc}",
-        ) from exc
+    fd = open_regular_file_nofollow(
+        path,
+        os.O_RDONLY | getattr(os, "O_BINARY", 0),
+        error_code=ReasonCode.ERR_IO_OR_RACE,
+        label="artifact",
+        check_leaf=True,
+    )
 
     try:
         with os.fdopen(fd, "rb", closefd=True) as fh:
@@ -510,14 +509,11 @@ def build_manifest(
     )
 
 
-def verify_and_snapshot_manifest(
-    root: Path,
+def _validate_manifest_preconditions(
     manifest: ArtifactManifest,
-    *,
     limits: ArtifactLimits,
-    snapshot_bytes: bool,
-) -> dict[str, bytes]:
-    """Verify live directory against manifest and optionally return immutable byte snapshots."""
+) -> dict[str, ManifestEntry]:
+    """Validate manifest self-integrity, budget bounds, and unique paths."""
     if manifest.compute_digest() != manifest.manifest_sha256:
         raise ModelTrustError(
             ReasonCode.ERR_MANIFEST_INVALID,
@@ -533,15 +529,102 @@ def verify_and_snapshot_manifest(
             ReasonCode.ERR_BUDGET_EXCEEDED,
             "Manifest exceeds policy artifact_limits",
         )
-
-    files = _walk_artifact_directory(root, limits)
-    actual_map = dict(files)
     expected_map = {e.path: e for e in manifest.entries}
     if len(expected_map) != len(manifest.entries):
         raise ModelTrustError(
             ReasonCode.ERR_MANIFEST_INVALID,
             "Manifest contains duplicate entry paths",
         )
+    return expected_map
+
+
+def _validate_index_entries_in_snapshots(
+    manifest: ArtifactManifest,
+    snapshots: dict[str, bytes],
+) -> None:
+    manifest_weights = {e.path for e in manifest.entries if e.role == "weights"}
+    for entry in manifest.entries:
+        if entry.role == "index":
+            _validate_index_snapshot(entry.path, snapshots[entry.path], manifest_weights)
+
+
+def verify_snapshot_map(
+    manifest: ArtifactManifest,
+    snapshots: dict[str, bytes],
+    *,
+    limits: ArtifactLimits,
+) -> dict[str, bytes]:
+    """Verify an in-memory snapshot dict matches manifest paths, sizes, SHA-256, and index."""
+    expected_map = _validate_manifest_preconditions(manifest, limits)
+    missing = sorted(set(expected_map) - set(snapshots))
+    if missing:
+        raise ModelTrustError(
+            ReasonCode.ERR_MISSING_FILE,
+            f"Missing expected snapshot entries: {missing}",
+            details={"missing": missing},
+        )
+    unexpected = sorted(set(snapshots) - set(expected_map))
+    if unexpected:
+        raise ModelTrustError(
+            ReasonCode.ERR_UNEXPECTED_FILE,
+            f"Unexpected extra snapshot entries: {unexpected}",
+            details={"unexpected": unexpected},
+        )
+
+    verified: dict[str, bytes] = {}
+    running_total = 0
+    for entry in manifest.entries:
+        validate_relative_path(entry.path)
+        _classify_role(entry.path)
+        raw = snapshots[entry.path]
+        size = len(raw)
+        if size > limits.max_file_bytes:
+            raise ModelTrustError(
+                ReasonCode.ERR_BUDGET_EXCEEDED,
+                f"Snapshot {entry.path} exceeds max_file_bytes ({size} > {limits.max_file_bytes})",
+            )
+        running_total += size
+        if running_total > limits.max_total_bytes:
+            raise ModelTrustError(
+                ReasonCode.ERR_BUDGET_EXCEEDED,
+                "Snapshot bytes exceeded max_total_bytes",
+            )
+        digest = sha256_bytes(raw)
+        if size != entry.size or digest != entry.sha256:
+            raise ModelTrustError(
+                ReasonCode.ERR_HASH_MISMATCH,
+                f"Snapshot entry modified relative to manifest: {entry.path}",
+                details={
+                    "path": entry.path,
+                    "expected_sha256": entry.sha256,
+                    "actual_sha256": digest,
+                    "expected_size": entry.size,
+                    "actual_size": size,
+                },
+            )
+        verified[entry.path] = raw
+
+    if running_total != manifest.total_bytes:
+        raise ModelTrustError(
+            ReasonCode.ERR_HASH_MISMATCH,
+            "Total snapshot size mismatch",
+        )
+    _validate_index_entries_in_snapshots(manifest, verified)
+    return verified
+
+
+def verify_and_snapshot_manifest(
+    root: Path,
+    manifest: ArtifactManifest,
+    *,
+    limits: ArtifactLimits,
+    snapshot_bytes: bool,
+) -> dict[str, bytes]:
+    """Verify live directory against manifest and optionally return immutable byte snapshots."""
+    expected_map = _validate_manifest_preconditions(manifest, limits)
+
+    files = _walk_artifact_directory(root, limits)
+    actual_map = dict(files)
 
     missing = sorted(set(expected_map) - set(actual_map))
     if missing:
@@ -600,10 +683,7 @@ def verify_and_snapshot_manifest(
 
     if snapshot_bytes:
         # Validate index references strictly against verified snapshots in memory
-        manifest_weights = {e.path for e in manifest.entries if e.role == "weights"}
-        for entry in manifest.entries:
-            if entry.role == "index":
-                _validate_index_snapshot(entry.path, snapshots[entry.path], manifest_weights)
+        _validate_index_entries_in_snapshots(manifest, snapshots)
 
     return snapshots
 

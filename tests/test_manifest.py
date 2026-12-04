@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import sys
 from pathlib import Path
 
@@ -179,3 +180,15 @@ def test_safetensors_structural_validation_rejects_malformed_frames() -> None:
     with pytest.raises(ModelTrustError) as exc_trail:
         validate_safetensors_bytes(valid + b"\x00")
     assert exc_trail.value.reason_code == ReasonCode.ERR_SAFETENSORS_INVALID
+
+    # 0-tensor SafeTensors file with empty payload is valid; trailing bytes must be rejected
+    empty_hdr = b"{}"
+    valid_empty = struct.pack("<Q", len(empty_hdr)) + empty_hdr
+    info_empty = validate_safetensors_bytes(valid_empty, filename="empty.safetensors")
+    assert info_empty.tensor_count == 0
+    with pytest.raises(ModelTrustError) as exc_zero_trail:
+        validate_safetensors_bytes(
+            valid_empty + b"TRAILING_PAYLOAD",
+            filename="empty_bad.safetensors",
+        )
+    assert exc_zero_trail.value.reason_code == ReasonCode.ERR_SAFETENSORS_INVALID

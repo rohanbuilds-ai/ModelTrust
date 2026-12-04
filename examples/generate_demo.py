@@ -1,7 +1,8 @@
-"""Generate small synthetic SafeTensors demonstration artifacts for ModelTrust M1."""
+"""Generate small synthetic SafeTensors demonstration artifacts for ModelTrust."""
 
 from __future__ import annotations
 
+import argparse
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,8 +12,12 @@ import yaml
 from safetensors.numpy import save as safetensors_save_bytes
 
 from modeltrust.admission import evaluate_and_admit
-from modeltrust.crypto import generate_ed25519_keypair
-from modeltrust.evidence import BuiltinSafeTensorsScanner, sign_manifest_as_publisher
+from modeltrust.crypto import generate_ed25519_keypair, normalize_utc
+from modeltrust.evidence import (
+    BuiltinSafeTensorsScanner,
+    Ed25519PublisherVerifier,
+    sign_manifest_as_publisher,
+)
 from modeltrust.manifest import build_manifest
 from modeltrust.policy import AdmissionPolicy, ArtifactLimits, LoaderRestrictions
 from modeltrust.trust import KeyRecord, TrustState
@@ -22,7 +27,8 @@ def _write_lf_text(path: Path, text: str) -> None:
     path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
 
 
-def generate_demo(base_dir: Path) -> None:
+def generate_demo(base_dir: Path, *, now: datetime | None = None) -> None:
+    """Generate a synthetic SafeTensors model package and 30-day signed admission bundle."""
     model_dir = base_dir / "model_package"
     meta_dir = base_dir / "control_plane"
     model_dir.mkdir(parents=True, exist_ok=True)
@@ -58,7 +64,7 @@ def generate_demo(base_dir: Path) -> None:
     )
 
     # 2. Generate distinct issuer & publisher keys (synthetic demo-only)
-    now = datetime.now(UTC).replace(microsecond=0)
+    ts = normalize_utc(now) if now is not None else datetime.now(UTC).replace(microsecond=0)
     issuer_kid, issuer_priv, issuer_pub = generate_ed25519_keypair()
     pub_kid, pub_priv, pub_pub = generate_ed25519_keypair()
 
@@ -77,8 +83,8 @@ def generate_demo(base_dir: Path) -> None:
                 owner_id="demo-gate-issuer",
                 public_key_pem=issuer_pub,
                 active=True,
-                not_before=now - timedelta(days=1),
-                not_after=now + timedelta(days=3650),
+                not_before=ts - timedelta(days=1),
+                not_after=ts + timedelta(days=3650),
             ),
         ),
         trusted_publishers=(
@@ -88,8 +94,8 @@ def generate_demo(base_dir: Path) -> None:
                 owner_id="demo-model-publisher",
                 public_key_pem=pub_pub,
                 active=True,
-                not_before=now - timedelta(days=1),
-                not_after=now + timedelta(days=3650),
+                not_before=ts - timedelta(days=1),
+                not_after=ts + timedelta(days=3650),
             ),
         ),
     )
@@ -119,15 +125,13 @@ def generate_demo(base_dir: Path) -> None:
         publisher_id="demo-model-publisher",
         key_id=pub_kid,
         private_pem=pub_priv,
-        signed_at=now,
+        signed_at=ts,
     )
     pub_sig_path = meta_dir / "publisher_signature.json"
     _write_lf_text(
         pub_sig_path,
         json.dumps(pub_bundle.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
     )
-
-    from modeltrust.evidence import Ed25519PublisherVerifier
 
     scanner = BuiltinSafeTensorsScanner()
     evidence = scanner.scan(
@@ -136,13 +140,13 @@ def generate_demo(base_dir: Path) -> None:
         limits=policy.artifact_limits,
         max_tensors=policy.loader_restrictions.max_tensors,
         freshness_ttl_seconds=policy.max_evidence_age_seconds,
-        now=now,
+        now=ts,
     )
     provenance = Ed25519PublisherVerifier().verify(
         pub_sig_path,
         manifest,
         trust_state,
-        now=now,
+        now=ts,
     )
 
     decision = evaluate_and_admit(
@@ -155,7 +159,7 @@ def generate_demo(base_dir: Path) -> None:
         issuer_key_id=issuer_kid,
         issuer_private_pem=issuer_priv,
         provenance=provenance,
-        now=now,
+        now=ts,
     )
     assert decision.receipt is not None
 
@@ -181,6 +185,19 @@ def generate_demo(base_dir: Path) -> None:
     )
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate synthetic ModelTrust demo artifacts.")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent / "demo",
+        help="Destination directory for generated model_package/ and control_plane/.",
+    )
+    args = parser.parse_args()
+    out_dir = Path(args.out_dir)
+    generate_demo(out_dir)
+    print(f"Generated synthetic demo bundle under {out_dir}")
+
+
 if __name__ == "__main__":
-    generate_demo(Path(__file__).resolve().parent / "demo")
-    print("Generated synthetic demo bundle under examples/demo/")
+    main()

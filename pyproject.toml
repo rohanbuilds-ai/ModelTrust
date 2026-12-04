@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "modeltrust"
-version = "0.1.0"
+version = "0.1.1"
 description = "Policy-bound signed admission receipts and verified Python loader gate for AI model artifacts"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
